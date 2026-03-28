@@ -16,16 +16,23 @@ import java.util.stream.Collectors;
 @Service
 public class StatisticsServiceImpl implements StatisticsService {
 
-    @Autowired
-    private BuildingMapper buildingMapper;
-    @Autowired
-    private RoomMapper roomMapper;
-    @Autowired
-    private RentalMapper rentalMapper;
-    @Autowired
-    private UsageApprovalMapper approvalMapper;
-    @Autowired
-    private SysDepartmentMapper departmentMapper;
+    private final BuildingMapper buildingMapper;
+    private final RoomMapper roomMapper;
+    private final RentalMapper rentalMapper;
+    private final UsageApprovalMapper approvalMapper;
+    private final SysDepartmentMapper departmentMapper;
+
+    public StatisticsServiceImpl(BuildingMapper buildingMapper, 
+                                RoomMapper roomMapper, 
+                                RentalMapper rentalMapper, 
+                                UsageApprovalMapper approvalMapper, 
+                                SysDepartmentMapper departmentMapper) {
+        this.buildingMapper = buildingMapper;
+        this.roomMapper = roomMapper;
+        this.rentalMapper = rentalMapper;
+        this.approvalMapper = approvalMapper;
+        this.departmentMapper = departmentMapper;
+    }
 
     @Override
     public Map<String, Object> getDashboard() {
@@ -202,18 +209,36 @@ public class StatisticsServiceImpl implements StatisticsService {
         result.put("statusDistribution", rentalsInPeriod.stream()
                 .collect(Collectors.groupingBy(Rental::getStatus, Collectors.counting())));
 
+        // 收集所有房间ID并批量查询房间信息
+        Set<Long> roomIds = rentalsInPeriod.stream()
+                .map(Rental::getRoomId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+
+        Map<Long, Room> roomMap = roomIds.isEmpty() ? 
+            Collections.emptyMap() : 
+            roomMapper.selectBatchIds(roomIds).stream()
+                .collect(Collectors.toMap(Room::getId, room -> room));
+
         // 各单位租赁数量（时间范围内）
         Map<Long, Long> deptRentalCount = rentalsInPeriod.stream()
                 .map(r -> {
-                    Room room = roomMapper.selectById(r.getRoomId());
+                    Room room = roomMap.get(r.getRoomId());
                     return room != null ? room.getDepartmentId() : null;
                 })
                 .filter(Objects::nonNull)
                 .collect(Collectors.groupingBy(d -> d, Collectors.counting()));
 
+        // 批量查询部门信息
+        Set<Long> deptIds = deptRentalCount.keySet();
+        Map<Long, SysDepartment> deptMap = deptIds.isEmpty() ? 
+            Collections.emptyMap() : 
+            departmentMapper.selectBatchIds(deptIds).stream()
+                .collect(Collectors.toMap(SysDepartment::getId, dept -> dept));
+
         List<Map<String, Object>> deptStats = new ArrayList<>();
         deptRentalCount.forEach((deptId, count) -> {
-            SysDepartment dept = departmentMapper.selectById(deptId);
+            SysDepartment dept = deptMap.get(deptId);
             Map<String, Object> item = new HashMap<>();
             item.put("departmentId", deptId);
             item.put("departmentName", dept != null ? dept.getName() : "未知");
